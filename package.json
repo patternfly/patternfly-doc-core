@@ -120,7 +120,7 @@
   "overrides": {
     "dompurify": "^3.4.17",
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "^11.0.5"
+      "minimatch": "^11.0.8"
     }
   },
   "config": {
