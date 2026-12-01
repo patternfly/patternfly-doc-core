@@ -251,6 +251,28 @@ async function getDeployName(serverDir: string): Promise<string | undefined> {
 }
 
 /**
+ * Resolves the JavaScript entrypoint of the locally installed Wrangler so it
+ * can be launched with the current Node executable, which works on every
+ * platform without relying on bin shims or a shell. Returns undefined when
+ * Wrangler cannot be resolved from this install.
+ */
+async function getWranglerEntry(): Promise<string | undefined> {
+  try {
+    const pkgPath = fileURLToPath(
+      import.meta.resolve('wrangler/package.json'),
+    )
+    const pkg = JSON.parse(await readFile(pkgPath, 'utf8'))
+    const bin = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin?.wrangler
+    if (bin) {
+      return join(dirname(pkgPath), bin)
+    }
+  } catch {
+    // Wrangler not resolvable from this install
+  }
+  return undefined
+}
+
+/**
  * Deploys the built docs to Cloudflare Workers.
  *
  * The Cloudflare adapter generates a self-contained wrangler.json next to
@@ -281,8 +303,10 @@ async function deploy(program: Command) {
   }
 
   try {
-    // Deploy using Wrangler. The argument array avoids shell parsing so
-    // paths containing spaces survive intact.
+    // Deploy using Wrangler. The JavaScript entrypoint is launched with the
+    // current Node executable because bin shims cannot be spawned without a
+    // shell on Windows, while a shell would split arguments containing
+    // spaces. The argument array preserves those paths.
     const { execFileSync } = await import('child_process')
 
     const workerName = await getDeployName(serverDir)
@@ -291,10 +315,19 @@ async function deploy(program: Command) {
       deployArgs.push('--name', workerName)
     }
 
-    execFileSync(process.platform === 'win32' ? 'wrangler.cmd' : 'wrangler', deployArgs, {
-      stdio: 'inherit',
-      cwd: currentDir,
-    })
+    const wranglerEntry = await getWranglerEntry()
+    if (wranglerEntry) {
+      execFileSync(process.execPath, [wranglerEntry, ...deployArgs], {
+        stdio: 'inherit',
+        cwd: currentDir,
+      })
+    } else {
+      // Fall back to the wrangler bin on PATH
+      execFileSync('wrangler', deployArgs, {
+        stdio: 'inherit',
+        cwd: currentDir,
+      })
+    }
 
     console.log('Successfully deployed to Cloudflare Workers!')
   } catch (error) {
