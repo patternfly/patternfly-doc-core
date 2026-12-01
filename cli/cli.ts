@@ -22,7 +22,7 @@ import {
 } from './buildPropsData.js'
 import { hasFile } from './hasFile.js'
 import { convertToMDX } from './convertToMDX.js'
-import { mkdir, copyFile } from 'fs/promises'
+import { mkdir, copyFile, readFile } from 'fs/promises'
 import { fileURLToPath } from 'url'
 
 const currentDir = process.cwd()
@@ -58,6 +58,10 @@ const absoluteOutputDir = resolve(currentDir, config.outputDir)
 
 await mkdir(absoluteOutputDir, { recursive: true })
 
+/**
+ * Generates the Astro content collections that back the docs site from the
+ * markdown sources configured in pf-docs.config.mjs.
+ */
 async function updateContent(program: Command) {
   const { verbose } = program.opts()
   if (!config) {
@@ -77,6 +81,10 @@ async function updateContent(program: Command) {
   )
 }
 
+/**
+ * Generates the props data (props.json) for documented React components,
+ * either because the --props flag was passed or because a caller forced it.
+ */
 async function generateProps(program: Command, forceProps: boolean = false) {
   const { verbose, props } = program.opts()
   const { repoRoot } = config
@@ -93,6 +101,10 @@ async function generateProps(program: Command, forceProps: boolean = false) {
   await buildPropsData(rootDir, `${currentDir}/pf-docs.config.mjs`, verbose)
 }
 
+/**
+ * Converts the configured Markdown content to MDX ahead of the Astro build
+ * so it can be loaded by the content collections.
+ */
 async function transformMDContentToMDX(verbose = false) {
   if (!config.content) {
     return
@@ -123,6 +135,11 @@ async function transformMDContentToMDX(verbose = false) {
   )
 }
 
+/**
+ * Runs the full docs build: content collections, MDX conversion, props data,
+ * the Astro build, and copies the emitted API index to the root output
+ * directory for publication with the package.
+ */
 async function buildProject(program: Command): Promise<DocsConfig | undefined> {
   const { verbose, apiOnly } = program.opts()
 
@@ -168,6 +185,56 @@ async function buildProject(program: Command): Promise<DocsConfig | undefined> {
   return config
 }
 
+/**
+ * Sanitizes an npm package name (e.g. "@scope/package") into a valid
+ * Cloudflare Workers name.
+ */
+const toWorkerName = (name: string) =>
+  name.replace(/^@/, '').toLowerCase().replace(/[^a-z0-9-]/g, '-')
+
+/**
+ * Resolves the Workers name to deploy under. A consumer that provides its
+ * own wrangler configuration has that name merged into the generated config,
+ * and it wins. Otherwise the generated config carries the doc-core package
+ * name, which every consumer would share, so fall back to the consumer's
+ * own package name to keep each deployment on its own worker.
+ */
+async function getDeployName(serverDir: string): Promise<string | undefined> {
+  const generated = JSON.parse(
+    await readFile(join(serverDir, 'wrangler.json'), 'utf8'),
+  )
+
+  let docCoreName = ''
+  try {
+    docCoreName = toWorkerName(
+      JSON.parse(await readFile(join(astroRoot, 'package.json'), 'utf8')).name,
+    )
+  } catch {
+    // doc-core package.json unreadable, keep the generated name
+  }
+
+  if (generated.name && generated.name !== docCoreName) {
+    return undefined
+  }
+
+  try {
+    return toWorkerName(
+      JSON.parse(await readFile(join(currentDir, 'package.json'), 'utf8'))
+        .name,
+    )
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Deploys the built docs to Cloudflare Workers.
+ *
+ * The Cloudflare adapter generates a self-contained wrangler.json next to
+ * the built worker (merged with any consumer wrangler settings). Wrangler is
+ * pointed at it explicitly, since running from the consumer root without a
+ * redirect would leave Wrangler unable to discover the configuration.
+ */
 async function deploy(program: Command) {
   const { verbose, dryRun } = program.opts()
 
@@ -180,16 +247,32 @@ async function deploy(program: Command) {
     return
   }
 
+  const serverDir = join(absoluteOutputDir, 'docs', 'server')
+  const generatedConfig = join(serverDir, 'wrangler.json')
+
+  if (!(await hasFile(generatedConfig))) {
+    console.error(
+      'No build output found, please run the `build` command before deploying',
+    )
+    process.exit(1)
+  }
+
   try {
     // Deploy using Wrangler
     const { execSync } = await import('child_process')
 
-    execSync(`wrangler deploy`, {
-      stdio: 'inherit',
-      cwd: currentDir,
-    })
+    const workerName = await getDeployName(serverDir)
 
-    console.log('Successfully deployed to Cloudflare Pages!')
+    execSync(
+      `wrangler deploy --config ${generatedConfig}` +
+        `${workerName ? ` --name ${workerName}` : ''}`,
+      {
+        stdio: 'inherit',
+        cwd: currentDir,
+      },
+    )
+
+    console.log('Successfully deployed to Cloudflare Workers!')
   } catch (error) {
     console.error('Deployment failed:', error)
     process.exit(1)
