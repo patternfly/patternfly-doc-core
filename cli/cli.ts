@@ -193,27 +193,50 @@ const toWorkerName = (name: string) =>
   name.replace(/^@/, '').toLowerCase().replace(/[^a-z0-9-]/g, '-')
 
 /**
- * Resolves the Workers name to deploy under. A consumer that provides its
- * own wrangler configuration has that name merged into the generated config,
- * and it wins. Otherwise the generated config carries the doc-core package
- * name, which every consumer would share, so fall back to the consumer's
+ * Resolves the Workers name to deploy under. A consumer that customizes the
+ * wrangler configuration has that name merged into the generated config, and
+ * it wins. Otherwise the generated config carries a doc-core name (from the
+ * wrangler config bundled with this package, or the adapter's package-name
+ * default), which every consumer would share, so fall back to the consumer's
  * own package name to keep each deployment on its own worker.
  */
 async function getDeployName(serverDir: string): Promise<string | undefined> {
+  // When the CLI runs from the doc-core repo itself, its wrangler
+  // configuration is the explicit source of truth for the worker name.
+  if (resolve(currentDir) === resolve(astroRoot)) {
+    return undefined
+  }
+
   const generated = JSON.parse(
     await readFile(join(serverDir, 'wrangler.json'), 'utf8'),
   )
 
-  let docCoreName = ''
+  // Names that indicate no consumer-provided wrangler configuration was
+  // merged into the generated config: doc-core's own configured worker name
+  // and the adapter's package-name default used when no config exists.
+  const docCoreNames = new Set<string>()
   try {
-    docCoreName = toWorkerName(
-      JSON.parse(await readFile(join(astroRoot, 'package.json'), 'utf8')).name,
+    const docCoreConfig = JSON.parse(
+      await readFile(join(astroRoot, 'wrangler.jsonc'), 'utf8'),
+    )
+    if (docCoreConfig.name) {
+      docCoreNames.add(docCoreConfig.name)
+    }
+  } catch {
+    // doc-core wrangler config unreadable
+  }
+  try {
+    docCoreNames.add(
+      toWorkerName(
+        JSON.parse(await readFile(join(astroRoot, 'package.json'), 'utf8'))
+          .name,
+      ),
     )
   } catch {
-    // doc-core package.json unreadable, keep the generated name
+    // doc-core package.json unreadable
   }
 
-  if (generated.name && generated.name !== docCoreName) {
+  if (generated.name && !docCoreNames.has(generated.name)) {
     return undefined
   }
 
@@ -258,19 +281,20 @@ async function deploy(program: Command) {
   }
 
   try {
-    // Deploy using Wrangler
-    const { execSync } = await import('child_process')
+    // Deploy using Wrangler. The argument array avoids shell parsing so
+    // paths containing spaces survive intact.
+    const { execFileSync } = await import('child_process')
 
     const workerName = await getDeployName(serverDir)
+    const deployArgs = ['deploy', '--config', generatedConfig]
+    if (workerName) {
+      deployArgs.push('--name', workerName)
+    }
 
-    execSync(
-      `wrangler deploy --config ${generatedConfig}` +
-        `${workerName ? ` --name ${workerName}` : ''}`,
-      {
-        stdio: 'inherit',
-        cwd: currentDir,
-      },
-    )
+    execFileSync(process.platform === 'win32' ? 'wrangler.cmd' : 'wrangler', deployArgs, {
+      stdio: 'inherit',
+      cwd: currentDir,
+    })
 
     console.log('Successfully deployed to Cloudflare Workers!')
   } catch (error) {
