@@ -45,5 +45,5 @@ RUN yarn workspace site add @patternfly/patternfly-doc-core@file:/tmp/patternfly
 ENTRYPOINT [ \
   "/bin/sh", \
   "-ec", \
-  "cd /patternfly-org; dist=packages/site/dist; yarn ci:build:doc-core; test -s \"${dist}/apiIndex.json\"; test -s \"${dist}/docs/apiIndex.json\"; mkdir -p /output; cp \"${dist}/apiIndex.json\" /output/apiIndex.dist-root.json; cp \"${dist}/docs/apiIndex.json\" /output/apiIndex.docs.json" \
+  "cd /patternfly-org; dist=packages/site/dist; yarn ci:build:doc-core; test -s \"${dist}/apiIndex.json\"; test -s \"${dist}/docs/client/apiIndex.json\"; mkdir -p /output; cp \"${dist}/apiIndex.json\" /output/apiIndex.dist-root.json; cp \"${dist}/docs/client/apiIndex.json\" /output/apiIndex.docs.json" \
 ]
