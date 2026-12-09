@@ -1,0 +1,9 @@
+{
+  "schema_version": 2,
+  "uie_version": "0.6.5",
+  "fullsend_cli_version": "0.58.0",
+  "fullsend_ref": "v0.58.0",
+  "applied_at": "2026-12-08T17:15:19.186222+00:00",
+  "overlay_schema_version": 1,
+  "overlay_digest": "4c5eabfe09f5cecd5e9425cb90d54c230d0b7c8ed9161454262397f22e073c1a"
+}
