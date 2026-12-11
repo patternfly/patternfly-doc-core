@@ -24,8 +24,8 @@ class LangfuseBridgeTests(unittest.TestCase):
             "github.repository": "patternfly/patternfly-doc-core",
             "github.run_id": "123",
             "cost_center": "676",
-            "project_key": "patternfly-doc-core",
-            "team": "PatternFly",
+            "project_key": "FELT",
+            "team": "Felt Platform",
         }
         self.span = {
             "traceId": "1" * 32,
@@ -62,14 +62,28 @@ class LangfuseBridgeTests(unittest.TestCase):
         self.assertEqual(len(spans), 1)
         attrs = bridge.attributes(spans[0]["attributes"])
         self.assertEqual(attrs["cost_center"], "676")
-        self.assertEqual(attrs["team"], "PatternFly")
-        self.assertEqual(attrs["langfuse.trace.metadata.project_key"], "patternfly-doc-core")
+        self.assertEqual(attrs["team"], "Felt Platform")
+        self.assertEqual(attrs["langfuse.trace.metadata.project_key"], "FELT")
+        self.assertEqual(attrs["langfuse.trace.metadata.team"], "Felt Platform")
+        self.assertEqual(attrs["langfuse.observation.metadata.project_key"], "FELT")
+        self.assertEqual(attrs["github.repository"], "patternfly/patternfly-doc-core")
         self.assertEqual(attrs["gen_ai.request.model"], "gemini-3.8-flash")
         self.assertEqual(attrs["gen_ai.usage.input_tokens"], "15")
         self.assertEqual(attrs["gen_ai.usage.output_tokens"], "5")
         for private in ("PRIVATE_PROMPT", "PRIVATE_RESPONSE", "PRIVATE_TOOL_OUTPUT"):
             self.assertNotIn(private, json.dumps(payload))
         self.assertEqual(spans, self.generation()[1])  # Stable generation IDs.
+
+    def test_repository_team_fallback_is_decoded_from_resource_attributes(self):
+        env = {"OTEL_RESOURCE_ATTRIBUTES": "project_key=FELT,team=Felt%20Platform,cost_center=676"}
+        self.assertEqual(bridge.resolve_jira_runtime_team(env=env), "Felt Platform")
+
+    def test_jira_issue_team_overrides_repository_fallback(self):
+        event = {"fields": {"customfield_10001": {"name": "Felt Design"}}}
+        self.assertEqual(
+            bridge.resolve_jira_runtime_team(event=event, env={}, context=self.context),
+            "Felt Design",
+        )
 
     def test_precise_metrics_cost_is_preferred(self):
         self.write_spans(self.span)

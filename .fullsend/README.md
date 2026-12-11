@@ -27,11 +27,22 @@ Checkout credentials are not persisted; permissions are `actions: read` and
 
 Resource attribution is configured in the repository's `OTEL_RESOURCE_ATTRIBUTES`:
 
-- `project_key=patternfly-doc-core`
+- `project_key=FELT` (Jira project key, not the GitHub repository name)
 - `cost_center=676` (the current UIE normalizer accepts `CC-676` but canonicalizes
   it to the numeric code `676`; the older local setup guide is outdated)
-- `team=PatternFly` (repository fallback)
+- `team=Felt Platform` (repository fallback matching the Jira team name)
 - `langfuse.release=0.58.0`
+
+Keep `service.name` and `github.repository` set to
+`patternfly/patternfly-doc-core`; the GitHub organization does not determine the
+Jira project or team attribution. Jira issue Team values take precedence over
+the repository fallback when available. This attribution does not enable Jira
+polling or coding agents.
+
+When rerunning `uie-fullsend langfuse setup`, pass `--project-key FELT` and
+`--team "Felt Platform"` explicitly so the repository-name default does not
+restore the old attribution. Preserve `--cost-center 676` and disabled content
+capture.
 
 Prompt/response content capture is disabled. The generated bridge exports
 model/usage/cost and CI attribution, plus evaluation scores, labels and their
@@ -44,7 +55,7 @@ reused; do not commit or log Langfuse API keys.
 ```sh
 fullsend lint
 python3 -B -m unittest discover -s .fullsend/scripts -p 'test_*.py' -v
-OTEL_RESOURCE_ATTRIBUTES='cost_center=676,project_key=patternfly-doc-core,team=PatternFly' \
+OTEL_RESOURCE_ATTRIBUTES='cost_center=676,project_key=FELT,team=Felt Platform' \
   python3 .fullsend/scripts/langfuse-post-run.py \
   --verify-trace-id abcdefabcdefabcdefabcdefabcdefab --dry-run
 ```
